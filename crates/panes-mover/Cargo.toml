@@ -1,6 +1,6 @@
 [package]
 name = "panes-mover"
-version = "0.4.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -14,7 +14,10 @@ version = "=0.61.2"
 features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Performance",
   "Win32_System_Threading",
   "Win32_UI_HiDpi",
   "Win32_UI_WindowsAndMessaging",
@@ -24,9 +27,15 @@ features = [
 version = "=0.61.2"
 features = [
   "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
   "Win32_System_Performance",
   "Win32_System_WindowsProgramming",
 ]
+
+# The probe that settled whether a scaled live picture of a pane can be drawn; see probes/.
+[[example]]
+name = "dwm_probe"
+path = "../../probes/dwm_probe.rs"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

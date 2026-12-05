@@ -1,4 +1,4 @@
-use crate::protocol::Report;
+use crate::protocol::{Facts, Report};
 
 #[derive(Default)]
 pub struct FrameStats {
@@ -26,6 +26,57 @@ impl FrameStats {
             missed: taken.missed,
             mean_us: taken.issuing_us.checked_div(taken.frames).unwrap_or(0),
             worst_us: taken.worst_us,
+        }
+    }
+}
+
+/// What `facts` reports: the mover's frames and the refreshes they spanned since the last report,
+/// and the compositor's own frame count over the same span where Windows keeps one.
+#[derive(Default)]
+pub struct FactsLog {
+    frames: u64,
+    late: u64,
+    worst_gap_us: u64,
+    refreshes: u64,
+    issuing_us: u64,
+    worst_issue_us: u64,
+    pictures: u64,
+    composed_since: Option<u64>,
+}
+
+impl FactsLog {
+    pub fn began(&mut self, composed: Option<u64>) {
+        if self.composed_since.is_none() {
+            self.composed_since = composed;
+        }
+    }
+
+    pub fn waited(&mut self, interval_us: u64, refresh_us: u64) {
+        let missed = missed_refreshes(interval_us, refresh_us);
+        self.late += missed;
+        self.refreshes += missed + 1;
+        self.worst_gap_us = self.worst_gap_us.max(interval_us);
+    }
+
+    pub fn issued(&mut self, took_us: u64, pictures: u64) {
+        self.frames += 1;
+        self.issuing_us += took_us;
+        self.worst_issue_us = self.worst_issue_us.max(took_us);
+        self.pictures += pictures;
+    }
+
+    pub fn take(&mut self, composed_now: Option<u64>) -> Facts {
+        let taken = std::mem::take(self);
+        self.composed_since = composed_now;
+        Facts {
+            frames: taken.frames,
+            late: taken.late,
+            worst_gap_us: taken.worst_gap_us,
+            mean_issue_us: taken.issuing_us.checked_div(taken.frames).unwrap_or(0),
+            worst_issue_us: taken.worst_issue_us,
+            pictures: taken.pictures,
+            composed: taken.composed_since.zip(composed_now).map(|(since, now)| now.wrapping_sub(since)),
+            refreshes: taken.refreshes,
         }
     }
 }

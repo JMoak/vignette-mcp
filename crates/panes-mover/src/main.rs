@@ -1,8 +1,11 @@
+mod bodies;
 mod easing;
 mod lines;
 mod mover;
+mod moves;
 mod protocol;
 mod screen;
+mod spring;
 mod stats;
 mod tracks;
 mod win32;
@@ -16,7 +19,7 @@ use mover::{Issue, Mover};
 use protocol::Event;
 use win32::Parent;
 
-const USAGE: &str = "usage: kw-panes-mover [--issue=async|defer]";
+const USAGE: &str = "usage: kw-panes-mover [--issue=async|defer] [--protocol=2]";
 const BETTER_ISSUE: Issue = Issue::Defer;
 
 fn main() -> ExitCode {
@@ -30,24 +33,54 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), &'static str> {
-    let issue = chosen_issue(std::env::args().skip(1)).ok_or(USAGE)?;
+    let Chosen { issue, protocol } = chosen(std::env::args().skip(1)).ok_or(USAGE)?;
     if !win32::enable_per_monitor_dpi() {
         return Err("per-monitor DPI awareness (v2) is unavailable");
     }
     let parent = Parent::discover().ok_or("cannot identify the parent process")?;
-    mover::emit(&Event::Ready { parent_pid: parent.pid });
+    let greeting = match protocol {
+        1 => Event::Ready { parent_pid: parent.pid },
+        _ => Event::ReadyTwo { parent_pid: parent.pid, scaled: true },
+    };
+    mover::emit(&greeting);
     let mover = Mover::start(parent.pid, issue);
     thread::spawn(move || exit_with(&parent));
-    serve(io::stdin().lock(), &mover);
+    let longest = if protocol == 1 { protocol::MAX_LINE_BYTES } else { protocol::MAX_LINE_BYTES_TWO };
+    serve(io::stdin().lock(), &mover, longest);
+    mover.finish();
     Ok(())
 }
 
-fn chosen_issue(mut arguments: impl Iterator<Item = String>) -> Option<Issue> {
-    let issue = match arguments.next() {
-        Some(argument) => Issue::named(argument.strip_prefix("--issue=")?)?,
-        None => BETTER_ISSUE,
-    };
-    arguments.next().is_none().then_some(issue)
+#[derive(Debug, PartialEq, Eq)]
+struct Chosen {
+    issue: Issue,
+    protocol: u32,
+}
+
+// `--issue=` and `--protocol=2` each at most once, in either order. Without `--protocol=2` the
+// mover greets as version 1 and an app written for version 1 sees no difference.
+fn chosen(arguments: impl Iterator<Item = String>) -> Option<Chosen> {
+    let mut issue = None;
+    let mut protocol = None;
+    for argument in arguments {
+        if let Some(name) = argument.strip_prefix("--issue=") {
+            if issue.replace(Issue::named(name)?).is_some() {
+                return None;
+            }
+        } else if argument == "--protocol=2" {
+            if protocol.replace(2).is_some() {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(Chosen { issue: issue.unwrap_or(BETTER_ISSUE), protocol: protocol.unwrap_or(1) })
+}
+
+#[cfg(test)]
+fn chosen_issue(arguments: impl Iterator<Item = String>) -> Option<Issue> {
+    chosen(arguments).filter(|chosen| chosen.protocol == 1).map(|chosen| chosen.issue)
 }
 
 fn exit_with(parent: &Parent) {
@@ -55,8 +88,8 @@ fn exit_with(parent: &Parent) {
     std::process::exit(0);
 }
 
-fn serve(input: impl BufRead, mover: &Mover) {
-    for line in Lines::new(input, protocol::MAX_LINE_BYTES) {
+fn serve(input: impl BufRead, mover: &Mover, longest: usize) {
+    for line in Lines::new(input, longest) {
         match line.and_then(|text| protocol::parse(&text)) {
             Ok(Some(command)) => mover.obey(command),
             Ok(None) => {}

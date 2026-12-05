@@ -15,7 +15,8 @@ is the app's grant book; the input helper only holds to the grant it is given.
 
 | Path | What it is |
 |---|---|
-| `crates/panes-mover` | The stage today: `kw-panes-mover`, a sidecar that moves its parent app's pane windows in one batch a frame. `protocol` (text in, text out), `lines`, `easing`, `tracks`, `stats`, `mover` (the timing thread), `win32` (every Win32 call). `tests/sidecar.rs` runs the built helper against real hidden windows. |
+| `crates/panes-mover` | The stage today: `kw-panes-mover`, a sidecar that moves its parent app's pane windows in one batch a frame. `protocol` (text in, text out), `lines`, `easing` and `tracks` (version 1), `spring`, `moves` and `bodies` (version 2: springs, opacity, pictures, small moves; no system calls), `stats`, `mover` (the timing thread), `win32` (every Win32 call, and the host window for pictures). `tests/sidecar.rs` runs the built helper against real hidden windows. |
+| `probes/` | Probes that settle a question on a real machine before a build: `dwm_probe.rs` (an example of `panes-mover`, driven by an Electron script kept with its records) and `x11_probe.py`. |
 | `crates/input-helper` | `kw-input-helper`, the remote-control input helper Keywork-app's screen console drives. `protocol` and `json` (the console's JSON lines, exactly), `session` (grants, held keys, release, preemption, every decision), `screen` (finding the display, coordinates), `keys`, `limits`, and one backend each behind `backend::Backend`: `win32`, `x11`, `macos`, plus `posix` for stop signals. `tests/dry_run.rs` runs the built helper `--dry-run` with the console's shared consent table. |
 | `bench/` | The Electron bench that produced the mover's measurements. |
 | `crates/core`, `crates/host`, `crates/vignette` | A demo and test double: `vignette demo` opens real panes natively, arranges them and reports timings. It exists to measure and to give the stage windows to move in tests without an app. Its seats, moods and markdown are a small copy for the demo only; do not extend them. |
@@ -27,11 +28,14 @@ is the app's grant book; the input helper only holds to the grant it is given.
   saves real work: pin the exact version, review `Cargo.lock` like source, and keep `crates/core`
   free of dependencies. Jordan decides each addition.
 - **The mover's safety properties** hold and stay tested: it touches only its parent's windows,
-  changes their position, size and order only (never visibility, focus, frame or an owner), has
-  no file or network access (`crates/panes-mover/clippy.toml` and a manifest test enforce it),
-  cannot outlive the app, is per-monitor DPI aware, and costs nothing when idle. `glide` changes
-  position only; size and order change only through `play` and `stack`
-  (`crates/panes-mover/README.md` has the protocol).
+  changes their position, size, order and layered opacity only (never visibility, focus, frame or
+  an owner), has no file or network access (`crates/panes-mover/clippy.toml` and a manifest test
+  enforce it), cannot outlive the app, is per-monitor DPI aware, and costs nothing when idle.
+  `glide` changes position only; size and order change only through `play`, `plan` and `stack`;
+  opacity only through `plan` and `release` (`crates/panes-mover/README.md` has the protocol). Its
+  two windows of its own, where the compositor draws pictures of its parent's windows (one for
+  windows that stand alone, one for windows another owns), have no surface, let the pointer
+  through, never activate and are hidden whenever no picture is up.
 - **Never takes focus.** Every window call carries the no-activate flag.
 - **The input helper's safety properties** hold and stay tested: it injects nothing without a
   live grant, lifts only what it holds and lets go of everything whenever a session ends, asks
@@ -45,7 +49,9 @@ is the app's grant book; the input helper only holds to the grant it is given.
   also run on Xvfb), and are run only on a machine where that is allowed.
 - **`unsafe` lives only in the system-facing files**: a `win32.rs`, the helper's `macos.rs` and
   `posix.rs`, and tests. One call to a block where possible.
-- **One easing.** Everything eases with the fifth-power curve the app's own glides use.
+- **Two ways of moving, one each.** `glide` and `play` (protocol version 1) ease with the
+  fifth-power curve the app's own glides use; `plan` and `gesture` (version 2) move on springs in
+  closed form, described by duration and bounce, and on the motion study's curves for small moves.
 - Leave changes uncommitted unless asked to commit. Do not push.
 
 ## Commands

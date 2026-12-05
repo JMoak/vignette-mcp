@@ -13,13 +13,17 @@ a pane are not here. They belong to Keywork's engine and to the app.
 ## What exists
 
 - **`crates/panes-mover`** builds `kw-panes-mover`, a sidecar that moves its parent app's pane
-  windows in one batch a frame. It touches only its parent's windows, changes their position, size
-  and order only, never shows, hides or focuses one, and has no file or network access. It can
-  play a whole arrangement from one line: each window with its own frame, delay and duration. On
-  Windows 11 it also sets the colour of a window's edge, or takes the edge away, which is how the
-  app draws a pane with no border at rest and an outline when a pane wants the keeper.
-  [Its README](crates/panes-mover/README.md) has the protocol. It came from the `keywork-rust`
-  repository on 2026-11-22 with its bench.
+  windows in one batch a frame. It touches only its parent's windows, changes their position, size,
+  order and (since version 2 of its protocol) opacity, never shows, hides or focuses one, and has no
+  file or network access. It can play a whole arrangement from one line: each window with its own
+  frame, delay and duration. Version 2 plays a plan on springs (a new order keeps each window's
+  speed), brings windows in and out with opacity, draws a scaled live picture of a window in a
+  click-through window of its own for popping, unfolding and folding (the window itself takes over
+  when the picture lands), and lays small moves (nudge, nod, shake, hop, lean, recoil, settle,
+  breathe) over wherever a window is. On Windows 11 it also sets the colour of a window's edge, or
+  takes the edge away, which is how the app draws a pane with no border at rest and an outline when
+  a pane wants the keeper. [Its README](crates/panes-mover/README.md) has the protocol. It came from
+  the `keywork-rust` repository on 2026-11-22 with its bench.
 - **`crates/input-helper`** builds `kw-input-helper`, the program the app starts while a remote
   keeper controls this machine: it turns their pointer and keys, sent under a live grant, into
   real input, and tells the app when someone here uses the machine so control can pause. Windows,
@@ -27,10 +31,16 @@ a pane are not here. They belong to Keywork's engine and to the app.
   it may do.
 - **`vignette demo`** (`crates/core`, `crates/host`, `crates/vignette`) is a demo and test double:
   it opens up to sixteen panes natively, arranges them three ways and reports timings.
+- **`probes/`**: `dwm_probe.rs` (built as an example of `panes-mover`) settled on 4 December 2026
+  that a helper can draw live, scaled pictures of an Electron app's pane windows while the app keeps
+  them at opacity 0, and hand over to the window itself without a flicker; `x11_probe.py` is the
+  earlier X11 probe.
 
-Not built yet: a pane's first showing as part of a play (Keywork-app still shows and moves those
-one cue at a time), restacking through the mover from the app, the mover on Linux (X11), and the
-input helper on Wayland.
+Keywork-app plays version 2 from its release that pins Vignette 0.5.0: it starts the mover with
+`--protocol=2` and starts it again as version 1 when a mover does not know it.
+
+Not built yet: restacking through the mover from the app, the mover on Linux (X11), and the input
+helper on Wayland.
 
 Each release publishes `kw-panes-mover-windows-x64.exe` and `kw-input-helper` for Windows x64,
 Linux x64, Linux arm64 and macOS arm64, each with its SHA-256 and all in `SHA256SUMS`. Both crates
