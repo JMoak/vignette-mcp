@@ -13,8 +13,9 @@ use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GW_HWNDNEXT, GetDesktopWindow, GetMessageW, GetWindow, GetWindowRect,
-    IsWindowVisible, MSG, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DispatchMessageW, GW_HWNDNEXT, GWL_EXSTYLE, GetDesktopWindow, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, MSG, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_sys::w;
 
@@ -421,6 +422,47 @@ fn refuses_to_stack_windows_its_parent_does_not_own() {
     assert!(directly_above(a, b) && directly_above(b, base));
 }
 
+#[test]
+fn a_plan_marked_above_keeps_its_windows_on_top_only_until_they_land_and_in_their_order() {
+    let (lower, upper) = (hidden_window(100, 100), hidden_window(300, 100));
+    assert!(is_above(upper, lower));
+    let mut helper = Sidecar::ready_two();
+    let first = format!("{lower:x}@100,100,320,200>500,100,320,200;spring=300");
+    let second = format!("{upper:x}@300,100,320,200>700,100,320,200;spring=300");
+    helper.tell(&format!("plan 4 above {first} {second}"));
+    helper.tell("stats");
+    assert!(helper.hears().starts_with("stats "));
+    assert!(is_topmost(lower) && is_topmost(upper), "not raised as the plan was read");
+    assert!(is_above(upper, lower));
+    assert_eq!(helper.hears(), "settled 4");
+    assert!(!is_topmost(lower) && !is_topmost(upper), "left on top after they landed");
+    assert!(is_above(upper, lower), "the act's order was lost");
+    assert_eq!((place(lower), place(upper)), ((500, 100), (700, 100)));
+    assert!(!is_visible(lower) && !is_visible(upper));
+
+    // A plan that is not marked never puts a window on top.
+    helper.tell(&format!("plan 5 {lower:x}@500,100,320,200>100,100,320,200;spring=300"));
+    helper.tell("stats");
+    assert!(helper.hears().starts_with("stats "));
+    assert!(!is_topmost(lower));
+    assert_eq!(helper.hears(), "settled 5");
+    assert!(!is_topmost(lower));
+}
+
+#[test]
+fn a_window_raised_above_goes_back_when_the_movers_input_closes_mid_act() {
+    let window = hidden_window(120, 140);
+    let mut helper = Sidecar::ready_two();
+    helper.tell(&format!("plan 1 above {window:x}@120,140,320,200>2120,140,320,200;spring=60000"));
+    helper.tell("stats");
+    assert!(helper.hears().starts_with("stats "));
+    assert!(is_topmost(window));
+    helper.hang_up();
+    assert_eq!(helper.exit_code(), Some(0));
+    assert!(!is_topmost(window), "left on top after the mover stopped");
+    assert!(!is_visible(window));
+}
+
 const WINDOW_SIZE: (i32, i32) = (320, 200);
 
 struct Sidecar {
@@ -433,6 +475,14 @@ impl Sidecar {
     fn ready(issue: &str) -> Sidecar {
         let helper = Sidecar::start(issue);
         assert!(helper.hears().starts_with("ready 1 "));
+        helper
+    }
+
+    // Version 2: the greeting, then what it knows beyond 0.5.0 on a line of its own.
+    fn ready_two() -> Sidecar {
+        let helper = Sidecar::spawn(Command::new(HELPER).arg("--protocol=2"));
+        assert_eq!(helper.hears(), format!("ready 2 {} scaled", std::process::id()));
+        assert_eq!(helper.hears(), "knows above");
         helper
     }
 
@@ -585,6 +635,11 @@ fn frame(window: usize) -> RECT {
 
 fn is_visible(window: usize) -> bool {
     unsafe { IsWindowVisible(window as HWND) != 0 }
+}
+
+fn is_topmost(window: usize) -> bool {
+    let style = unsafe { GetWindowLongPtrW(window as HWND, GWL_EXSTYLE) };
+    style & WS_EX_TOPMOST as isize != 0
 }
 
 fn is_above(upper: usize, lower: usize) -> bool {

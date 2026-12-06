@@ -106,6 +106,9 @@ pub struct Output {
     pub dropped: Vec<Window>,
     pub fallbacks: Vec<(Window, Fallback)>,
     pub settled: Vec<u32>,
+    /// Windows whose part in a plan has ended this frame: at rest, its picture handed over and its
+    /// fade done, or stopped by `release`, a glide or play, or the mover's end.
+    pub landed: Vec<Window>,
 }
 
 #[derive(Default)]
@@ -721,8 +724,8 @@ impl Body {
             && [self.x, self.y, self.w, self.h].iter().all(|spring| spring.is_at_rest(now))
             && self.alpha.is_none_or(|ramp| ramp.is_done(now))
             && !matches!(self.picture, Some(Picture { role: Role::StandIn { .. } | Role::Leaving, .. }));
-        if still {
-            self.motion_run = None;
+        if still && self.motion_run.take().is_some() {
+            out.landed.push(self.window);
         }
         if self.queued_small.is_none() && self.small.is_none() && !self.has_overlay() {
             self.small_run = None;
@@ -1464,7 +1467,9 @@ impl Body {
             out.dropped.push(self.window);
         }
         self.issue(now, out);
-        self.motion_run = None;
+        if self.motion_run.take().is_some() {
+            out.landed.push(self.window);
+        }
         self.small_run = None;
     }
 }

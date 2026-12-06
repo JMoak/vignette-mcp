@@ -3,6 +3,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::bands::{Bands, Lifted};
 use crate::bodies::{Bodies, Measured, Output, Pictured, Shown};
 use crate::protocol::{
     Command, Event, Fallback, FrameFacts, Move as SmallMove, Paint, Part, PlanPart, Reason, Target,
@@ -38,7 +39,7 @@ impl Mover {
             Command::Release { window } => self.desk.release(window),
             Command::Border { window, paint } => self.desk.border(window, paint),
             Command::Stats => self.desk.report_stats(),
-            Command::Plan { id, parts } => self.desk.plan(id, &parts),
+            Command::Plan { id, above, parts } => self.desk.plan(id, above, &parts),
             Command::Gesture { id, moves } => self.desk.gesture(id, &moves),
             Command::Facts => self.desk.report_facts(),
             Command::Trace(on) => self.desk.state().tracing = on,
@@ -99,6 +100,7 @@ struct State {
     facts: FactsLog,
     tracing: bool,
     shelves: Shelves,
+    lifted: Lifted,
 }
 
 impl State {
@@ -216,6 +218,45 @@ impl Shelves {
         {
             alone.put_under(owned.window());
         }
+    }
+
+    // After windows of an act marked above changed band: each host showing goes back directly
+    // above its windows, in their band; once no window is raised, a hidden host leaves the top
+    // band too, so nothing of the act is left on top.
+    fn follow_their_windows(&mut self, lifting: bool) {
+        self.alone.unplaced = true;
+        self.owned.unplaced = true;
+        self.show_while_pictured();
+        if !lifting {
+            for shelf in [&self.alone, &self.owned] {
+                if let (Some(host), false) = (&shelf.host, shelf.shown) {
+                    host.leave_top_band();
+                }
+            }
+        }
+    }
+}
+
+/// The order windows stand in, as an act marked above changes it (`bands`).
+struct SystemBands<'a> {
+    shelves: &'a mut Shelves,
+}
+
+impl Bands for SystemBands<'_> {
+    fn on_top(&self, window: Window) -> bool {
+        win32::is_topmost(window)
+    }
+
+    fn raise(&mut self, window: Window) {
+        win32::to_top_band(window);
+    }
+
+    fn lower(&mut self, window: Window, under: Option<Window>) {
+        win32::to_ordinary_band(window, under);
+    }
+
+    fn hosts(&mut self, lifting: bool) {
+        self.shelves.follow_their_windows(lifting);
     }
 }
 
@@ -348,8 +389,10 @@ impl Desk {
 
     // A plan's windows are measured now; a window a glide or play was moving carries on from where
     // that left it, and leaves the glide or play. A window the keeper is dragging is left alone.
-    // The parts are taken in the order their windows stand, the lowest first.
-    fn plan(&self, id: u32, parts: &[PlanPart]) {
+    // The parts are taken in the order their windows stand, the lowest first. A plan marked above
+    // puts its windows at the top of the windows kept on top in that order, before the next line
+    // is read; each goes back as it lands (`issue_output`).
+    fn plan(&self, id: u32, above: bool, parts: &[PlanPart]) {
         let mut refused = Refusals::new();
         let mut settled = Vec::new();
         {
@@ -373,6 +416,12 @@ impl Desk {
             };
             let mut shown = win32::is_visible;
             let missing = bodies.plan(id, self.now_s(), &ours, &mut measure, &mut carried, &mut shown);
+            if above {
+                let raised: Vec<Window> =
+                    ours.iter().map(|part| part.window).filter(|window| !missing.contains(window)).collect();
+                let State { lifted, shelves, .. } = &mut *state;
+                lifted.raise(&raised, &mut SystemBands { shelves });
+            }
             refused.extend(missing.into_iter().map(|window| (window, Reason::NoSuchWindow)));
             settled.extend(state.bodies.settled_now());
         }
@@ -538,7 +587,8 @@ impl Desk {
     // then the opacities that rise. Windows no longer the parent's are let go. Returns the plans
     // now settled.
     fn issue_output(&self, state: &mut State, out: Output, refused: &mut Refusals) -> Vec<u32> {
-        let Output { placed: places, dimmed, alphas, pictured, dropped, fallbacks, mut settled } = out;
+        let Output { placed: places, dimmed, alphas, pictured, dropped, fallbacks, mut settled, landed } =
+            out;
         for (window, reason) in fallbacks {
             emit(&Event::InPlace { window, reason });
         }
@@ -577,11 +627,27 @@ impl Desk {
                 win32::set_opacity(window, alpha);
             }
         }
+        // Windows of an act marked above that have landed go back among the ordinary windows; one
+        // no longer the parent's is only forgotten. A window never raised costs nothing here.
+        let raised: Vec<Window> = landed.into_iter().filter(|window| state.lifted.holds(*window)).collect();
+        if !raised.is_empty() {
+            let (back, lost): (Vec<Window>, Vec<Window>) =
+                raised.into_iter().partition(|window| ours(*window));
+            let State { lifted, shelves, .. } = &mut *state;
+            for window in lost {
+                lifted.forget(window, &mut SystemBands { shelves });
+            }
+            lifted.land(&back, &mut SystemBands { shelves });
+        }
         for (window, reason) in gone {
             refused.push((window, reason));
             let out = state.bodies.release(window, self.now_s());
             state.shelves.take_away(window);
             settled.extend(out.settled);
+            if state.lifted.holds(window) {
+                let State { lifted, shelves, .. } = &mut *state;
+                lifted.forget(window, &mut SystemBands { shelves });
+            }
         }
         state.shelves.show_while_pictured();
         settled

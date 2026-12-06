@@ -42,6 +42,8 @@ use crate::protocol::{Paint, Rgb};
 use crate::screen::{Point, Rect, Size, Window};
 
 pub const POSITION_ONLY: u32 = SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+/// A change of the order alone: never a place, a size, the focus or an owner.
+pub const ORDER_ONLY: u32 = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 
 const LONGEST_WALK_UP: usize = 4096;
 
@@ -172,6 +174,24 @@ pub fn is_topmost(window: Window) -> bool {
         walking = unsafe { GetWindow(walking, GW_OWNER) };
     }
     false
+}
+
+/// Puts a window at the top of the windows kept always on top (its owned windows go with it, as
+/// Windows keeps them above it), without activating it or moving its owner.
+pub fn to_top_band(window: Window) {
+    unsafe { SetWindowPos(handle(window), HWND_TOPMOST, 0, 0, 0, 0, ORDER_ONLY) };
+}
+
+/// Puts a window at the top of the ordinary windows, under every window kept on top (out of that
+/// band if it stands in it, else to the top of its own), then directly under `under` if given;
+/// without activating it or moving its owner.
+pub fn to_ordinary_band(window: Window, under: Option<Window>) {
+    let style = unsafe { GetWindowLongPtrW(handle(window), GWL_EXSTYLE) };
+    let band = if style & WS_EX_TOPMOST as isize != 0 { HWND_NOTOPMOST } else { HWND_TOP };
+    unsafe { SetWindowPos(handle(window), band, 0, 0, 0, 0, ORDER_ONLY) };
+    if let Some(under) = under {
+        unsafe { SetWindowPos(handle(window), handle(under), 0, 0, 0, 0, ORDER_ONLY) };
+    }
 }
 
 pub fn nearest_above(base: Window, skipping: &[Window]) -> Option<Window> {
@@ -378,6 +398,13 @@ impl Host {
 
     pub fn hide(&self) {
         unsafe { ShowWindow(self.window as HWND, SW_HIDE) };
+    }
+
+    /// Leaves the windows kept always on top, staying hidden or shown as it is.
+    pub fn leave_top_band(&self) {
+        if is_topmost(Window(self.window)) {
+            unsafe { SetWindowPos(self.window as HWND, HWND_NOTOPMOST, 0, 0, 0, 0, ORDER_ONLY) };
+        }
     }
 
     /// Stands directly under another window, in its band.
@@ -633,6 +660,13 @@ mod tests {
             assert_eq!(flags & never, 0, "{placement:?}");
             assert_eq!(flags & always, always, "{placement:?}");
         }
+    }
+
+    #[test]
+    fn a_change_of_band_never_moves_sizes_shows_hides_activates_or_moves_an_owner() {
+        let keeps = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        assert_eq!(ORDER_ONLY & keeps, keeps);
+        assert_eq!(ORDER_ONLY & (SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED | SWP_NOZORDER), 0);
     }
 
     #[test]

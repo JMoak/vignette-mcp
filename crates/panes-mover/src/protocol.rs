@@ -20,6 +20,13 @@ pub const MAX_WINDOWS: usize = 64;
 pub const MAX_PLAY_WINDOWS: usize = 32;
 pub const MAX_COORDINATE: i32 = 1_000_000;
 pub const MAX_SIDE: i32 = 100_000;
+/// What a version 2 mover can do beyond 0.5.0, said on the line after its greeting (`knows ...`):
+/// an app that compares the greeting line exactly still knows it, and one that does not read the
+/// line passes over it.
+pub const KNOWN_WORDS: &[&str] = &[ABOVE];
+/// The mark of a plan whose windows, and their pictures, stand above every other window while
+/// they travel (since 0.5.1).
+pub const ABOVE: &str = "above";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -29,7 +36,7 @@ pub enum Command {
     Release { window: Window },
     Border { window: Window, paint: Paint },
     Stats,
-    Plan { id: u32, parts: Vec<PlanPart> },
+    Plan { id: u32, above: bool, parts: Vec<PlanPart> },
     Gesture { id: u32, moves: Vec<Move> },
     Facts,
     Trace(bool),
@@ -139,6 +146,7 @@ pub enum Paint {
 pub enum Event {
     Ready { parent_pid: u32 },
     ReadyTwo { parent_pid: u32, scaled: bool },
+    Knows,
     Settled { id: u32 },
     Refused { window: Option<Window>, reason: Reason },
     Stats(Report),
@@ -253,6 +261,7 @@ impl fmt::Display for Event {
                 let route = if *scaled { "scaled" } else { "in-place" };
                 write!(out, "ready {VERSION_TWO} {parent_pid} {route}")
             }
+            Event::Knows => write!(out, "knows {}", KNOWN_WORDS.join(" ")),
             Event::Settled { id } => write!(out, "settled {id}"),
             Event::Refused { window: Some(window), reason } => write!(out, "refused {window} {reason}"),
             Event::Refused { window: None, reason } => write!(out, "refused - {reason}"),
@@ -390,8 +399,11 @@ fn play(words: &mut Words) -> Result<Command, Reason> {
     Ok(Command::Play { id, parts })
 }
 
+// plan <id> [above] <part> ...
 fn plan(words: &mut Words) -> Result<Command, Reason> {
     let id = number(next(words)?).ok_or(Reason::BadId)?;
+    let mut words = words.peekable();
+    let above = words.next_if_eq(&ABOVE).is_some();
     let mut parts: Vec<PlanPart> = Vec::new();
     for word in words {
         let part = plan_part(word)?;
@@ -406,7 +418,7 @@ fn plan(words: &mut Words) -> Result<Command, Reason> {
     if parts.is_empty() {
         return Err(Reason::MissingArgument);
     }
-    Ok(Command::Plan { id, parts })
+    Ok(Command::Plan { id, above, parts })
 }
 
 // <window>@<x>,<y>,<w>,<h>><x>,<y>,<w>,<h>[;<field>]...
@@ -1022,6 +1034,42 @@ mod tests {
         assert_eq!(via("via=86,0,9,9,300"), Some(Via { rect, then_ms: 300, finish_ms: None }));
         assert_eq!(via("via=86,0,9,9,300,150"), Some(Via { rect, then_ms: 300, finish_ms: Some(150) }));
         assert_eq!(via("fade=100,80;via=86,0,9,9,300").map(|via| via.then_ms), Some(300));
+    }
+
+    #[test]
+    fn reads_whether_a_plan_is_marked_above_and_only_directly_after_its_id() {
+        let marked = |line: &str| match parse(line).unwrap() {
+            Some(Command::Plan { above, parts, .. }) => (above, parts.len()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(marked("plan 3 above f@0,0,9,9>1,1,9,9 e@0,0,9,9>1,1,9,9"), (true, 2));
+        assert_eq!(marked("plan 3 f@0,0,9,9>1,1,9,9"), (false, 1));
+        assert_eq!(refusal("plan 3 f@0,0,9,9>1,1,9,9 above"), Reason::BadWindow);
+        assert_eq!(refusal("plan 3 above above f@0,0,9,9>1,1,9,9"), Reason::BadWindow);
+        assert_eq!(refusal("plan 3 ABOVE f@0,0,9,9>1,1,9,9"), Reason::BadWindow);
+        assert_eq!(refusal("plan above 3 f@0,0,9,9>1,1,9,9"), Reason::BadId);
+        assert_eq!(refusal("plan 3 above"), Reason::MissingArgument);
+        assert_eq!(refusal("plan 3 f@0,0,9,9>1,1,9,9;above"), Reason::BadField);
+    }
+
+    #[test]
+    fn the_largest_plan_marked_above_fits_in_one_line() {
+        let far = format!("-{MAX_COORDINATE},-{MAX_COORDINATE},{MAX_SIDE},{MAX_SIDE}");
+        let longest = u32::MAX;
+        let widest = |handle: u64| {
+            format!(
+                " {handle:x}@{far}>{far};after={longest};spring={longest},90;size=now;arrive=unfold,{far},{longest},90"
+            )
+        };
+        let parts: String = (0..MAX_PLAN_WINDOWS as u64).map(|index| widest(u64::MAX - index)).collect();
+        let line = format!("plan {longest} above{parts}");
+        assert!(line.len() <= MAX_LINE_BYTES_TWO, "{} bytes", line.len());
+        assert!(matches!(parse(&line), Ok(Some(Command::Plan { above: true, .. }))));
+    }
+
+    #[test]
+    fn says_what_it_knows_beyond_its_greeting_on_a_line_of_its_own() {
+        assert_eq!(Event::Knows.to_string(), "knows above");
     }
 
     #[test]

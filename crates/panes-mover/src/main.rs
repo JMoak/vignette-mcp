@@ -1,3 +1,4 @@
+mod bands;
 mod bodies;
 mod easing;
 mod lines;
@@ -43,6 +44,11 @@ fn run() -> Result<(), &'static str> {
         _ => Event::ReadyTwo { parent_pid: parent.pid, scaled: true },
     };
     mover::emit(&greeting);
+    // What it knows beyond version 2 as first released goes on a line of its own: an app that
+    // compares the greeting line exactly still knows it.
+    if protocol != 1 {
+        mover::emit(&Event::Knows);
+    }
     let mover = Mover::start(parent.pid, issue);
     thread::spawn(move || exit_with(&parent));
     let longest = if protocol == 1 { protocol::MAX_LINE_BYTES } else { protocol::MAX_LINE_BYTES_TWO };

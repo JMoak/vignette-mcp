@@ -20,6 +20,9 @@ event a line on standard output. It exits when its input closes or its parent pr
   so a picture overlaps the other windows as its window would. They have no surface, let the pointer
   through, never activate, are not in the taskbar, stand directly above the windows they picture,
   and are hidden whenever no picture is up. They are never focused.
+- **Since 0.5.1, a plan marked `above`** puts its windows among the windows kept always on top for
+  as long as they travel, and each back at the top of the ordinary windows as it lands (below). It
+  never leaves one there: not when the plan is cut short, retargeted or stopped.
 - It has no file or network access, and it costs nothing while nothing is moving.
 
 `glide` changes position only. Size and order change only through `play`, `plan` and `stack`;
@@ -31,6 +34,11 @@ opacity only through `plan` and `release`.
 with `--protocol=2` with `ready 2 <parent pid> scaled`. Every version 1 line means the same under
 either greeting. Lines are at most 4096 bytes, 8192 under `--protocol=2`.
 
+Under `--protocol=2` a second line follows the greeting at once, before any command is read:
+`knows above`. It lists, one word each, what the mover can do beyond 0.5.0, and later versions may
+add words, so read it as a list. The greeting line itself does not change, because an app may
+compare it exactly. 0.5.0 writes no such line.
+
 ## Commands
 
 Numbers are whole and in physical pixels. A window is its handle in hexadecimal. Percentages are
@@ -40,7 +48,7 @@ whole: bounce `15` is 0.15.
 |---|---|
 | `glide <id> <ms> <window>@<x>,<y>><x>,<y> ...` | Moves up to 64 windows from where their owner says they are to where they go, all setting off now and taking `<ms>`. |
 | `play <id> <part> ...` | Plays up to 32 windows, each with its own frame, delay and duration. A part is `<window>@<x>,<y>,<w>,<h>><x>,<y>,<w>,<h>`, then optionally `+<delay ms>`, then optionally `~<duration ms>`, then optionally `!`. A window waits untouched until its delay has passed. Its size grows along the way, or with `!` changes at once as it sets off. A part whose size does not change never sizes its window. |
-| `plan <id> <part> ...` | Version 2. Up to 32 windows on springs, with arrivals, leavings and fades (below). |
+| `plan <id> [above] <part> ...` | Version 2. Up to 32 windows on springs, with arrivals, leavings and fades (below). With `above` (since 0.5.1), the windows and their pictures stand above every other window while they travel (below). |
 | `gesture <id> <window>:<name>[:<x>,<y>][*<strength %>][+<delay ms>] ...` | Version 2. Up to 64 small moves laid over wherever each window is (below). |
 | `stack <base> <window> ...` | Orders up to 64 windows from the bottom up, directly above `<base>` and under whatever already stood above it. Done before the next command is read. |
 | `release <window>` | Stops moving a window and leaves it where it is. A window a plan or gesture holds also has its fade finished at the value it was going to, any picture taken away and the real window left showing as its part meant. |
@@ -114,6 +122,34 @@ picture fades over 50 ms. A leaving ends with the window at opacity 0, where it 
 it on `settled`. If a picture cannot be made, the style is played in place (pop and unfold as a
 lift of 22 app units, fold as a sink toward its rect) and the event `in-place` says so.
 
+### A plan marked above
+
+`plan <id> above <part> ...`: the word comes directly after the id and marks every window of the
+line. It is for an act that comes out of a window the app keeps always on top (a small panel, a
+companion), or that the keeper asks for while another app is in front. An act that spans several
+lines marks each of them. 0.5.0 refuses the whole line (`refused - bad-window`), so an app sends the
+word only to a mover that has said `knows above`.
+
+- As the line is read, before the next one, its windows are put at the top of the windows kept
+  always on top, one at a time from the lowest, so they keep their order among themselves.
+  Windows the mover refuses and a window the keeper is dragging are left alone.
+- The hosts go back directly above the highest window they picture, which now puts them in that
+  band too. The act's pictures are drawn above the panel and above other apps' windows.
+- As each window lands, it goes to the top of the ordinary windows, under every window kept on top.
+  A window lands when its part ends: at rest, its picture handed over, its fade done. If windows
+  of its act that stood above it are already back, it goes directly under the lowest of them, so
+  the act keeps its order whatever order its windows land in. A window already kept on top before
+  the act stays on top. When the last window is back, the hosts return to where they stand for an
+  unmarked plan.
+- `release`, a `glide` or `play` that takes the window, and the mover's input closing each count
+  as landing, and the window goes back at once. A newer `plan` line keeps a raised window raised
+  until it lands under that line.
+- Every call is `SetWindowPos` with `SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER`.
+  Nothing is activated, the focus does not change, and no owner moves. Windows moves a window's
+  owned windows into and out of the band with it.
+- An unmarked plan changes no band. While a marked act runs, a host that also pictures an unmarked
+  act's windows draws those above too.
+
 ### Small moves
 
 `nudge` (two pushes of 10, toward the point if given), `nod` (a dip of 9), `shake` (three of 8),
@@ -129,6 +165,7 @@ stays showing and keeps the pointer.
 | Event | When |
 |---|---|
 | `ready 1 <parent pid>` or `ready 2 <parent pid> scaled` | Once, at start. |
+| `knows above` | Under version 2, on the line after the greeting (since 0.5.1): what it can do beyond 0.5.0. |
 | `settled <id>` | Every window of that glide, play, plan or gesture has landed, been released or been taken by a newer one. |
 | `refused <window> <reason>` | That window was left out of a command. The rest of the command goes ahead. |
 | `refused - <reason>` | A line could not be read. Nothing was done. |

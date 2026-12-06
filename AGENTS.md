@@ -15,7 +15,7 @@ is the app's grant book; the input helper only holds to the grant it is given.
 
 | Path | What it is |
 |---|---|
-| `crates/panes-mover` | The stage today: `kw-panes-mover`, a sidecar that moves its parent app's pane windows in one batch a frame. `protocol` (text in, text out), `lines`, `easing` and `tracks` (version 1), `spring`, `moves` and `bodies` (version 2: springs, opacity, pictures, small moves; no system calls), `stats`, `mover` (the timing thread), `win32` (every Win32 call, and the host window for pictures). `tests/sidecar.rs` runs the built helper against real hidden windows. |
+| `crates/panes-mover` | The stage today: `kw-panes-mover`, a sidecar that moves its parent app's pane windows in one batch a frame. `protocol` (text in, text out), `lines`, `easing` and `tracks` (version 1), `spring`, `moves` and `bodies` (version 2: springs, opacity, pictures, small moves; no system calls), `bands` (plans marked `above`: which windows go into the band kept on top and back, in what order; no system calls, tested against a fake), `stats`, `mover` (the timing thread), `win32` (every Win32 call, and the host window for pictures). `tests/sidecar.rs` runs the built helper against real hidden windows. |
 | `probes/` | Probes that settle a question on a real machine before a build: `dwm_probe.rs` (an example of `panes-mover`, driven by an Electron script kept with its records) and `x11_probe.py`. |
 | `crates/input-helper` | `kw-input-helper`, the remote-control input helper Keywork-app's screen console drives. `protocol` and `json` (the console's JSON lines, exactly), `session` (grants, held keys, release, preemption, every decision), `screen` (finding the display, coordinates), `keys`, `limits`, and one backend each behind `backend::Backend`: `win32`, `x11`, `macos`, plus `posix` for stop signals. `tests/dry_run.rs` runs the built helper `--dry-run` with the console's shared consent table. |
 | `bench/` | The Electron bench that produced the mover's measurements. |
@@ -32,7 +32,9 @@ is the app's grant book; the input helper only holds to the grant it is given.
   an owner), has no file or network access (`crates/panes-mover/clippy.toml` and a manifest test
   enforce it), cannot outlive the app, is per-monitor DPI aware, and costs nothing when idle.
   `glide` changes position only; size and order change only through `play`, `plan` and `stack`;
-  opacity only through `plan` and `release` (`crates/panes-mover/README.md` has the protocol). Its
+  opacity only through `plan` and `release` (`crates/panes-mover/README.md` has the protocol). A
+  window enters the band kept always on top only through a plan marked `above`, and only until it
+  lands; nothing it raised is left there, however the plan ends. Its
   two windows of its own, where the compositor draws pictures of its parent's windows (one for
   windows that stand alone, one for windows another owns), have no surface, let the pointer
   through, never activate and are hidden whenever no picture is up.

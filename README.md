@@ -20,7 +20,10 @@ a pane are not here. They belong to Keywork's engine and to the app.
   speed), brings windows in and out with opacity, draws a scaled live picture of a window in a
   click-through window of its own for popping, unfolding and folding (the window itself takes over
   when the picture lands), and lays small moves (nudge, nod, shake, hop, lean, recoil, settle,
-  breathe) over wherever a window is. On Windows 11 it also sets the colour of a window's edge, or
+  breathe) over wherever a window is. Since 0.5.1 a plan can be marked `above`. Its windows and
+  their pictures then stand above every other window while they travel, including a panel the app
+  keeps always on top and the app the keeper is using. Each goes back to the top of the ordinary
+  windows as it lands. On Windows 11 it also sets the colour of a window's edge, or
   takes the edge away, which is how the app draws a pane with no border at rest and an outline when
   a pane wants the keeper. [Its README](crates/panes-mover/README.md) has the protocol. It came from
   the `keywork-rust` repository on 2026-11-22 with its bench.
@@ -37,7 +40,9 @@ a pane are not here. They belong to Keywork's engine and to the app.
   earlier X11 probe.
 
 Keywork-app plays version 2 from its release that pins Vignette 0.5.0: it starts the mover with
-`--protocol=2` and starts it again as version 1 when a mover does not know it.
+`--protocol=2` and starts it again as version 1 when a mover does not know it. From 0.5.1 a version 2
+mover writes `knows above` on the line after its greeting. The greeting itself is unchanged, so an
+app that knows only 0.5.0 still recognises it.
 
 Not built yet: restacking through the mover from the app, the mover on Linux (X11), and the input
 helper on Wayland.
