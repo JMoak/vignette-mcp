@@ -22,8 +22,11 @@ jobs:
         run: rustup show
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - name: unit tests, the mover against real hidden windows, and the input helper run dry
+      - name: unit tests, native pane checks, hidden mover windows and dry-run input
         run: cargo test --locked
+      - run: cargo build --locked -p pane-host -p panes-mover
+      - name: native pane protocol on private desktops
+        run: ./probes/pane-host/protocol.ps1 -Folder target/debug
 
   # The input helper beyond Windows. Nothing here injects input except into Xvfb's own display.
   input-helper:

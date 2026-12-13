@@ -7,8 +7,9 @@ together: open them at once, glide them in step with the display, keep them from
 flickering. Vignette is that part, in Rust. Keywork-app, which builds Stead and Keywork, is its
 first user.
 
-The words an agent uses for this (`show`, `arrange`, seats, moods, marks) and what is drawn inside
-a pane are not here. They belong to Keywork's engine and to the app.
+Keywork's engine owns the words an agent uses (`show`, `arrange`, seats, moods, marks).
+The app decides what each pane means and how its contents should look. Vignette can now
+draw the app's instructions and move the resulting native window.
 
 ## What exists
 
@@ -27,6 +28,13 @@ a pane are not here. They belong to Keywork's engine and to the app.
   takes the edge away, which is how the app draws a pane with no border at rest and an outline when
   a pane wants the keeper. [Its README](crates/panes-mover/README.md) has the protocol. It came from
   the `keywork-rust` repository on 2026-11-22 with its bench.
+- **[`crates/pane-host`](crates/pane-host/README.md)** builds `kw-pane-host`, a Windows x64
+  preview for one app-authored surface. It draws bounded rectangles and text, owns a
+  non-activating window, and starts the mover for its arrival. The app can replace the
+  picture without recreating the window. Protocol 2 optionally reports which region was
+  pressed on which picture, without taking the keyboard. Protocol 3 adds wheel
+  navigation and native playback of app-authored sprite frames. Reduced motion reveals
+  a still picture in its final position. Closing the pane or the pipe ends the host.
 - **`crates/input-helper`** builds `kw-input-helper`, the program the app starts while a remote
   keeper controls this machine: it turns their pointer and keys, sent under a live grant, into
   real input, and tells the app when someone here uses the machine so control can pause. Windows,
@@ -47,10 +55,11 @@ app that knows only 0.5.0 still recognises it.
 Not built yet: restacking through the mover from the app, the mover on Linux (X11), and the input
 helper on Wayland.
 
-Each release publishes `kw-panes-mover-windows-x64.exe` and `kw-input-helper` for Windows x64,
-Linux x64, Linux arm64 and macOS arm64, each with its SHA-256 and all in `SHA256SUMS`. Both crates
-carry the release's version. Keywork-app pins a release, checks each file against its checksum and
-bundles it. Nothing is signed yet.
+From 0.6.0 the release workflow publishes `kw-pane-host-windows-x64.exe` and
+`kw-panes-mover-windows-x64.exe` together with `kw-input-helper` for Windows x64, Linux x64,
+Linux arm64 and macOS arm64. All three packages must match the tag. Each binary has a
+`.sha256` alongside it and a line in `SHA256SUMS`. The six files are unsigned. The mover
+still works independently for existing clients.
 
 ## Measured
 

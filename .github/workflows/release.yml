@@ -1,7 +1,7 @@
 name: release
 
-# Pushing a tag vX.Y.Z publishes the mover and the input helper built from that commit, each with
-# its SHA-256 beside it and all of them in SHA256SUMS. Both crates must carry the tag's version.
+# Pushing a tag vX.Y.Z publishes the host, mover and input helper built from that commit, each with
+# its SHA-256 beside it and all of them in SHA256SUMS. All three crates must carry the tag's version.
 # Nothing is published unless every binary builds and passes its tests. Keywork-app pins a version,
 # downloads an asset and refuses it unless the digest matches. Nothing here is signed yet.
 
@@ -24,24 +24,30 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: install the toolchain rust-toolchain.toml pins
         run: rustup show
-      - name: the tag must be the mover's own version
+      - name: require a matching mover and pane host
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if ! grep -qx "version = \"$version\"" crates/panes-mover/Cargo.toml; then
-            echo "tag $GITHUB_REF_NAME is not the version in crates/panes-mover/Cargo.toml"
-            exit 1
-          fi
-      - run: cargo test --locked -p panes-mover
-      - run: cargo build --release --locked -p panes-mover
-      - name: stage the asset with its checksum
+          for package in panes-mover pane-host; do
+            if ! grep -Fqx "version = \"$version\"" "crates/$package/Cargo.toml"; then
+              echo "tag $GITHUB_REF_NAME is not the version in crates/$package/Cargo.toml"
+              exit 1
+            fi
+          done
+      - run: cargo test --locked -p panes-mover -p pane-host
+      - run: cargo build --release --locked -p panes-mover -p pane-host
+      - name: check the release pair on private desktops
+        run: ./probes/pane-host/protocol.ps1
+      - name: stage both Windows assets with checksums
         shell: bash
         run: |
           mkdir release
-          cp target/release/kw-panes-mover.exe release/kw-panes-mover-windows-x64.exe
-          cd release
-          sha256sum kw-panes-mover-windows-x64.exe > kw-panes-mover-windows-x64.exe.sha256
-          cat kw-panes-mover-windows-x64.exe.sha256
+          for binary in kw-panes-mover kw-pane-host; do
+            asset="${binary}-windows-x64.exe"
+            cp "target/release/$binary.exe" "release/$asset"
+            (cd release && sha256sum "$asset" > "$asset.sha256")
+            cat "release/$asset.sha256"
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-mover
@@ -75,7 +81,7 @@ jobs:
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if ! grep -qx "version = \"$version\"" crates/input-helper/Cargo.toml; then
+          if ! grep -Fqx "version = \"$version\"" crates/input-helper/Cargo.toml; then
             echo "tag $GITHUB_REF_NAME is not the version in crates/input-helper/Cargo.toml"
             exit 1
           fi
@@ -115,9 +121,23 @@ jobs:
       - name: verify every checksum and write SHA256SUMS
         run: |
           cd release
-          for sum in *.sha256; do sha256sum -c "$sum"; done
+          assets=(
+            kw-input-helper-darwin-arm64
+            kw-input-helper-linux-arm64
+            kw-input-helper-linux-x64
+            kw-input-helper-windows-x64.exe
+            kw-pane-host-windows-x64.exe
+            kw-panes-mover-windows-x64.exe
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+            read -r digest file extra < "$asset.sha256"
+            test -z "$extra"
+            test "${file#\*}" = "$asset"
+            sha256sum --check --strict "$asset.sha256"
+          done
           cat *.sha256 > SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 5
+          test "$(wc -l < SHA256SUMS)" -eq "${#assets[@]}"
           cat SHA256SUMS
       - name: publish the release
         env:
@@ -126,4 +146,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release/* \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes "kw-panes-mover for Windows x64, and kw-input-helper for Windows x64, Linux x64, Linux arm64 and macOS arm64, built from this tag and not yet signed. Verify each against the .sha256 beside it or SHA256SUMS."
+            --notes "kw-pane-host (native preview) and kw-panes-mover for Windows x64, and kw-input-helper for Windows x64, Linux x64, Linux arm64 and macOS arm64, built from this tag and not yet signed. Verify each against the .sha256 beside it or SHA256SUMS."
